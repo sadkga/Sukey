@@ -38,6 +38,27 @@ SPEC = {
         "auto_provision": True,
         "group_map": {"普通用户": "app-weknora-user", "管理员": "app-weknora-admin"},
     },
+    "n8n": {
+        "host": "n8n.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-n8n-user", "管理员": "app-n8n-admin"},
+    },
+    "fastnote": {
+        "host": "fastnote.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-fastnote-user", "管理员": "app-fastnote-admin"},
+    },
+    "clound": {
+        "host": "clound.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "native_api",
+        "auto_provision": False,
+        "group_map": {"普通用户": "app-clound-user", "管理员": "app-clound-admin"},
+    },
     "immich": {
         "host": "immich.hserver.sadkga.cn",
         "access_tier": "requestable",
@@ -163,3 +184,95 @@ def authorize(app: str, username: str, role: str = "普通用户", *, revoke: bo
     return 200, {"ok": True, "app": key, "host": spec["host"], "username": username,
                  "groups": groups, "action": "revoke" if revoke else "grant",
                  "account_created": False, "account_model": "oidc_jit"}
+
+
+CLOUDREVE_BASE = os.environ.get("CLOUDREVE_BASE", "http://1Panel-cloudreve-NJD9:5212").rstrip("/")
+CLOUDREVE_ADMIN_EMAIL = os.environ.get("CLOUDREVE_ADMIN_EMAIL", "")
+CLOUDREVE_ADMIN_PASSWORD = os.environ.get("CLOUDREVE_ADMIN_PASSWORD", "")
+
+
+def _cr_http(path: str, body: dict, token: str = "") -> tuple[int, dict]:
+    import urllib.error
+    payload = json.dumps(body).encode()
+    req = urllib.request.Request(CLOUDREVE_BASE + path, data=payload, method="POST")
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = r.read().decode() or "{}"
+            return r.status, json.loads(raw)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode() or "{}"
+        try:
+            return exc.code, json.loads(raw)
+        except json.JSONDecodeError:
+            return exc.code, {"raw": raw[:200]}
+
+
+def cloudreve_provision(email: str, nickname: str, group_id: int = 2) -> tuple[int, dict]:
+    """Create a Cloudreve v4 user through its admin API.
+
+    Requires CLOUDREVE_ADMIN_EMAIL / CLOUDREVE_ADMIN_PASSWORD (Cloudreve admin
+    account). Without them the call reports the missing prerequisite instead of
+    guessing a password or writing the user table directly.
+    """
+    if not (CLOUDREVE_ADMIN_EMAIL and CLOUDREVE_ADMIN_PASSWORD):
+        return 501, {"ok": False, "error": "cloudreve admin credential not configured "
+                      "(set CLOUDREVE_ADMIN_EMAIL/CLOUDREVE_ADMIN_PASSWORD)"}
+    st, login = _cr_http("/api/v4/session/token", {"email": CLOUDREVE_ADMIN_EMAIL,
+                                                  "password": CLOUDREVE_ADMIN_PASSWORD})
+    token = (login.get("data") or {}).get("token") if isinstance(login, dict) else None
+    if st != 200 or not token:
+        return 502, {"ok": False, "error": "cloudreve admin login failed: HTTP %s" % st}
+    st, created = _cr_http("/api/v4/admin/user", {"email": email, "nick": nickname,
+                                                  "group_id": group_id}, token)
+    if st != 200 or (created.get("code") not in (0, None)):
+        return 502, {"ok": False, "error": "cloudreve create failed: %s" % str(created)[:160]}
+    return 200, {"ok": True, "created": True, "email": email}
+
+
+# ---------------- n8n role synchronization ----------------
+# Authelia 4.39.28 only maps LDAP attributes into custom claims and has no
+# attribute holding an n8n role, so SSO cannot deliver `n8n_instance_role`.
+# Roles are therefore set through n8n's public API when an owner API key with
+# the `user:manage` scope is configured. Without it the adapter reports the
+# missing prerequisite instead of writing the user table directly.
+N8N_BASE = os.environ.get("N8N_BASE", "http://n8n:5678").rstrip("/")
+N8N_API_KEY = os.environ.get("N8N_API_KEY", "")
+
+
+def _n8n_http(path: str, method: str = "GET", body: dict | None = None) -> tuple[int, dict]:
+    import urllib.error
+    payload = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(N8N_BASE + path, data=payload, method=method)
+    req.add_header("X-N8N-API-KEY", N8N_API_KEY)
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode() or "{}"
+        try:
+            return exc.code, json.loads(raw)
+        except json.JSONDecodeError:
+            return exc.code, {"raw": raw[:200]}
+
+
+def n8n_set_role(email: str, role: str) -> tuple[int, dict]:
+    """Set an n8n instance role from the permission role label."""
+    if not N8N_API_KEY:
+        return 501, {"ok": False, "error": "N8N_API_KEY not configured; "
+                      "create an n8n owner API key with user management scope"}
+    slug = "global:admin" if str(role).strip() == "管理员" else "global:member"
+    st, listing = _n8n_http("/api/v1/users?limit=250")
+    if st != 200:
+        return 502, {"ok": False, "error": "n8n user listing failed: HTTP %s" % st}
+    users = (listing.get("data") or []) if isinstance(listing, dict) else []
+    match = next((u for u in users if str(u.get("email", "")).lower() == email.lower()), None)
+    if not match:
+        return 404, {"ok": False, "error": "n8n user not found (must sign in via SSO once): %s" % email}
+    st, out = _n8n_http("/api/v1/users/%s/role" % match.get("id"), "PATCH", {"newRoleName": slug})
+    if st != 200:
+        return 502, {"ok": False, "error": "n8n role update failed: HTTP %s %s" % (st, str(out)[:140])}
+    return 200, {"ok": True, "email": email, "role": slug}

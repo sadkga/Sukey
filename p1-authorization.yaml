@@ -1,0 +1,33 @@
+# P1 应用自动开通：n8n / fastnote / clound
+version: 1
+apps:
+  - key: n8n
+    host: n8n.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-n8n-user]
+    group_map:
+      普通用户: app-n8n-user
+      管理员: app-n8n-admin
+  - key: fastnote
+    host: fastnote.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-fastnote-user]
+    group_map:
+      普通用户: app-fastnote-user
+      管理员: app-fastnote-admin
+  - key: clound
+    host: clound.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: native_api
+    auto_provision: false
+    authorization_policy: two_factor
+    required_groups: [app-clound-user]
+    group_map:
+      普通用户: app-clound-user
+      管理员: app-clound-admin
