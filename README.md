@@ -242,3 +242,14 @@ python3 patch_n8n.py
 - 凭据只从 bitwarden 注入的环境变量读取（`BW_SECRET_LLDAP_ADMIN`），不写入代码或日志。
 
 详见 `P0-VERIFICATION.md`。
+
+## P1（n8n / fastnote / clound）
+
+- `apply_p1.py`：建 `app-{n8n,fastnote,clound}-{user,admin}` 组、加 Authelia 分组规则、给 n8n/fastnote 补 NPM forward-auth（clound 原已有）。
+- fastnote：`register-is-enable` 与 `oidc.auto-register` 置 true，首次 SSO 登录自动建号。
+- clound：`native_api`，有 Cloudreve 管理员凭据时经 `/api/v4/admin/user` 建号。
+- n8n：`account_model=oidc`，角色同步走 n8n 公共 API（需 `N8N_API_KEY`）。
+
+需人工补齐的凭据：`CLOUDREVE_ADMIN_EMAIL` / `CLOUDREVE_ADMIN_PASSWORD`、`N8N_API_KEY`。缺省时对应能力返回 501 并说明缺口，不猜测密码、不直写应用库。
+
+详见 `P1-VERIFICATION.md`。
