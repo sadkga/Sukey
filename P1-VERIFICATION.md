@@ -4,7 +4,7 @@
 - LLDAP 新增 6 组：`app-{n8n,fastnote,clound}-{user,admin}`（现共 14 个 `app-*`）。
 - Authelia 为 n8n / fastnote / clound 加 `subject: ['group:app-<key>-user']` + two_factor。
 - NPM：n8n、fastnote 补 forward-auth（clound 原已有，未重复）。
-- fastnote：`user.register-is-enable` true、`oidc.auto-register` true。
+- fastnote：按人工口径最终保持 `user.register-is-enable` false、`oidc.auto-register` false（含 providers.default）；曾临时开启验证 OIDC 链路，已按用户要求撤回。任何应用账户只能经权限系统或管理员后台创建。
 - perm-adapter：P1 三应用入声明；clound 走 native_api（有管理员凭据时建号），n8n 角色同步走公共 API（有 API key 时生效）。
 - n8n OIDC 客户端挂 groups claims 策略（fastnote 策略含 email/groups）。
 
@@ -33,9 +33,10 @@ After:
 Before: n8n=None, fastnote=None, clound=61
 After: n8n=53, fastnote=53, clound=61
 
-### fastnote 自动注册
+### fastnote 注册策略
 Before: register-is-enable: false / auto-register: false
-After: register-is-enable: true / auto-register: true；OIDC start 302 跳转正常
+After（最终）: register-is-enable: false / auto-register: false（含 providers.default）；OIDC start 302 跳转正常，但不会自行建号。
+说明：实施中曾按 P1 定义打开自动注册；人工明确要求所有应用禁止自助注册后已撤回，账号统一走权限系统或管理员后台。
 
 ## 验证（真跑过）
 - py_compile：adapter_p0.py / apply_p1.py 通过。

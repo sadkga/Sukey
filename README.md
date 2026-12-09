@@ -246,7 +246,7 @@ python3 patch_n8n.py
 ## P1（n8n / fastnote / clound）
 
 - `apply_p1.py`：建 `app-{n8n,fastnote,clound}-{user,admin}` 组、加 Authelia 分组规则、给 n8n/fastnote 补 NPM forward-auth（clound 原已有）。
-- fastnote：`register-is-enable` 与 `oidc.auto-register` 置 true，首次 SSO 登录自动建号。
+- fastnote：按人工口径保持关闭自助注册，`user.register-is-enable` 与 `oidc.auto-register`（含 providers.default）均为 false；账号只能由权限系统或管理员后台创建。
 - clound：`native_api`，有 Cloudreve 管理员凭据时经 `/api/v4/admin/user` 建号。
 - n8n：`account_model=oidc`，角色同步走 n8n 公共 API（需 `N8N_API_KEY`）。
 
