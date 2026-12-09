@@ -1,0 +1,52 @@
+# P0 应用自动开通：OIDC JIT + 分组授权声明
+# 来源：Plane issue 8be78d49 策略表（P0 四应用：plane/vault/weknora/immich）
+# 本文件是声明源；实施脚本 apply_p0.py 按它创建 LLDAP 组并输出 Authelia/NPM 补丁。
+version: 1
+identity:
+  fallback_user: admin
+  login_rule: lldap_uid
+apps:
+  - key: plane
+    host: plane.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-plane-user]
+    oidc_client_id: plane
+    group_map:
+      普通用户: app-plane-user
+      管理员: app-plane-admin
+  - key: vault
+    host: vault.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-vault-user]
+    oidc_client_id: vaultwarden
+    group_map:
+      普通用户: app-vault-user
+      管理员: app-vault-admin
+  - key: weknora
+    host: weknora.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-weknora-user]
+    oidc_client_id: weknora
+    group_map:
+      普通用户: app-weknora-user
+      管理员: app-weknora-admin
+  - key: immich
+    host: immich.hserver.sadkga.cn
+    access_tier: requestable
+    account_model: oidc
+    auto_provision: true
+    authorization_policy: two_factor
+    required_groups: [app-immich-user]
+    oidc_client_id: immich
+    group_map:
+      普通用户: app-immich-user
+      管理员: app-immich-admin
