@@ -5,7 +5,7 @@
 - Authelia 为 n8n / fastnote / clound 加 `subject: ['group:app-<key>-user']` + two_factor。
 - NPM：n8n、fastnote 补 forward-auth（clound 原已有，未重复）。
 - fastnote：与 P0 一致走 OIDC JIT —— `oidc.auto-register` true（含 providers.default），首次 SSO 登录自动建号；`user.register-is-enable` 保持 false（禁止本地自助注册）。只有被权限系统加入 `app-fastnote-user` 组的用户才能通过 Authelia 访问并触发 JIT。
-- perm-adapter：P1 三应用入声明；clound 走 native_api（有管理员凭据时建号），n8n 角色同步走公共 API（有 API key 时生效）。
+- perm-adapter：P1 三应用入声明；clound 走 native_api，用密码库 `cloundreve Agent` 凭据经 `PUT /api/v4/admin/user` 建号；n8n 无凭据依赖，与 P0 一致。
 - n8n OIDC 客户端挂 groups claims 策略（fastnote 策略含 email/groups）。
 
 ## Before / After
@@ -50,7 +50,7 @@ After（最终）: register-is-enable: false（本地自助注册保持关闭）
 - `/data/backups/npm/database.sqlite.before-p1-*`
 - `/data/backups/fast-note-sync/config.yaml.before-p1-*`
 
-## 限制（需人工提供）
+## 限制与凭据说明
 - clound 自动建号需 Cloudreve 管理员账号密码（写入 `CLOUDREVE_ADMIN_EMAIL`/`CLOUDREVE_ADMIN_PASSWORD`），当前返回 501 并说明缺口；现有管理员为用户 `sadkga@qq.com`。
 - n8n 无凭据依赖：JIT 已默认开启，与 P0 一样只靠 `app-n8n-*` 授权组控制访问、回收退组；已删除早前的 `N8N_API_KEY` 角色同步代码。
 - 未做浏览器端真实 SSO 登录回归（需人工 2FA）。
