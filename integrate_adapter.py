@@ -26,7 +26,17 @@ PROVISION_CODE = '''    # --- P0 declarative dispatch (OIDC JIT + group authoriz
         import adapter_p0
         key, spec = adapter_p0.resolve_app(app)
         if key:
-            return adapter_p0.authorize(app, username, role, revoke=False)
+            result = adapter_p0.authorize(app, username, role, revoke=False)
+            # Native-API apps (clound) also need an account created in the app.
+            if result[0] == 200 and spec.get("account_model") == "native_api" and not getattr(adapter_p0, "_skip_create", False):
+                acct_code, acct = adapter_p0.cloudreve_provision(email or (username + "@sadkga.cn"), username)
+                if acct_code == 200:
+                    result[1]["account"] = acct
+                elif acct_code == 501:
+                    result[1]["account_warning"] = acct.get("error")
+                else:
+                    return acct_code, {"ok": False, "error": "authorization ok but app account creation failed: %s" % str(acct)[:200]}
+            return result
     except Exception as exc:
         return 502, {"ok": False, "error": "P0 authorization failed: %s" % str(exc)[:200]}
 '''

@@ -15,6 +15,14 @@ import json
 import os
 import urllib.error
 import urllib.request
+import secrets
+import string
+
+
+def gen_password(n=16):
+    """Generate an initial password for a new app account (alphanumeric)."""
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(n))
 
 SPEC = {
     "plane": {
@@ -191,10 +199,10 @@ CLOUDREVE_ADMIN_EMAIL = os.environ.get("CLOUDREVE_ADMIN_EMAIL", "")
 CLOUDREVE_ADMIN_PASSWORD = os.environ.get("CLOUDREVE_ADMIN_PASSWORD", "")
 
 
-def _cr_http(path: str, body: dict, token: str = "") -> tuple[int, dict]:
+def _cr_http(path: str, body: dict, method: str = "POST", token: str = "") -> tuple[int, dict]:
     import urllib.error
     payload = json.dumps(body).encode()
-    req = urllib.request.Request(CLOUDREVE_BASE + path, data=payload, method="POST")
+    req = urllib.request.Request(CLOUDREVE_BASE + path, data=payload, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
@@ -211,22 +219,28 @@ def _cr_http(path: str, body: dict, token: str = "") -> tuple[int, dict]:
 
 
 def cloudreve_provision(email: str, nickname: str, group_id: int = 2) -> tuple[int, dict]:
-    """Create a Cloudreve v4 user through its admin API.
+    """Create a Cloudreve v4 user through its admin API (the only non-OIDC app).
 
-    Requires CLOUDREVE_ADMIN_EMAIL / CLOUDREVE_ADMIN_PASSWORD (Cloudreve admin
-    account). Without them the call reports the missing prerequisite instead of
-    guessing a password or writing the user table directly.
+    Login: POST /api/v4/session/token {email, password} -> data.token.access_token.
+    Create: PUT /api/v4/admin/user {"user":{email,nick,group_users,status},"password":...}.
+    Credentials come from CLOUDREVE_ADMIN_EMAIL/CLOUDREVE_ADMIN_PASSWORD (vault).
     """
     if not (CLOUDREVE_ADMIN_EMAIL and CLOUDREVE_ADMIN_PASSWORD):
         return 501, {"ok": False, "error": "cloudreve admin credential not configured "
                       "(set CLOUDREVE_ADMIN_EMAIL/CLOUDREVE_ADMIN_PASSWORD)"}
     st, login = _cr_http("/api/v4/session/token", {"email": CLOUDREVE_ADMIN_EMAIL,
-                                                  "password": CLOUDREVE_ADMIN_PASSWORD})
-    token = (login.get("data") or {}).get("token") if isinstance(login, dict) else None
+                                                   "password": CLOUDREVE_ADMIN_PASSWORD})
+    data = (login.get("data") or {}) if isinstance(login, dict) else {}
+    token = (data.get("token") or {}).get("access_token") if isinstance(data.get("token"), dict) else None
     if st != 200 or not token:
-        return 502, {"ok": False, "error": "cloudreve admin login failed: HTTP %s" % st}
-    st, created = _cr_http("/api/v4/admin/user", {"email": email, "nick": nickname,
-                                                  "group_id": group_id}, token)
+        return 502, {"ok": False, "error": "cloudreve admin login failed: HTTP %s / %s" % (st, login.get("msg", ""))}
+    st, created = _cr_http(
+        "/api/v4/admin/user",
+        {"user": {"email": email, "nick": nickname or email.split("@")[0],
+                  "group_users": group_id, "status": "active"},
+         "password": gen_password(16)},
+        method="PUT", token=token,
+    )
     if st != 200 or (created.get("code") not in (0, None)):
         return 502, {"ok": False, "error": "cloudreve create failed: %s" % str(created)[:160]}
     return 200, {"ok": True, "created": True, "email": email}
