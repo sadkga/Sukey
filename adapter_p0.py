@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""P0 declarative group-authorization extension for perm-adapter.
+
+Drop-in module imported by adapter.py. It owns the four P0 OIDC/JIT apps:
+plane, vault, weknora, immich. No account is created by this module (OIDC
+JIT does that on first login); it only grants/revokes LLDAP group membership
+at approval/expiry time. Access-tier gate rejects all non-requestable apps.
+
+LLDAP credentials come from BW_SECRET_LLDAP_ADMIN / LLDAP_LDAP_USER_PASS in
+the adapter's secret.env -- never from source or chat context.
+"""
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+
+SPEC = {
+    "plane": {
+        "host": "plane.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-plane-user", "管理员": "app-plane-admin"},
+    },
+    "vault": {
+        "host": "vault.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-vault-user", "管理员": "app-vault-admin"},
+    },
+    "weknora": {
+        "host": "weknora.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-weknora-user", "管理员": "app-weknora-admin"},
+    },
+    "immich": {
+        "host": "immich.hserver.sadkga.cn",
+        "access_tier": "requestable",
+        "account_model": "oidc",
+        "auto_provision": True,
+        "group_map": {"普通用户": "app-immich-user", "管理员": "app-immich-admin"},
+    },
+}
+
+
+def resolve_app(app: str) -> tuple[str, dict] | tuple[None, None]:
+    """Resolve a host/name to (key, spec); None means not managed by P0."""
+    key = str(app or "").strip().lower()
+    if "@" in key or "." in key:
+        key = key.split("@")[0].split(".")[0]
+    return (key, SPEC[key]) if key in SPEC else (None, None)
+
+
+def lldap_base() -> str:
+    return os.environ.get("LLDAP_BASE", "http://lldap:17170").rstrip("/")
+
+
+def lldap_login() -> str:
+    user = os.environ.get("LLDAP_ADMIN_USER", "admin")
+    password = os.environ.get("BW_SECRET_LLDAP_ADMIN") or os.environ.get("LLDAP_LDAP_USER_PASS", "")
+    if not password:
+        raise RuntimeError("LLDAP admin credential unavailable")
+    body = json.dumps({"username": user, "password": password}).encode()
+    req = urllib.request.Request(lldap_base() + "/auth/simple/login", data=body,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        token = (json.loads(r.read().decode() or "{}")).get("token")
+    if not token:
+        raise RuntimeError("LLDAP login returned no token")
+    return str(token)
+
+
+def graphql(token: str, query: str, variables: dict | None = None) -> dict:
+    body = json.dumps({"query": query, "variables": variables or {}}).encode()
+    req = urllib.request.Request(lldap_base() + "/api/graphql", data=body,
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + token})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        reply = json.loads(r.read().decode() or "{}")
+    if "errors" in reply:
+        raise RuntimeError("LLDAP GraphQL: " + str(reply["errors"])[:200])
+    return reply
+
+
+def group_ids(token: str) -> dict[str, int]:
+    reply = graphql(token, "query { groups { id displayName } }")
+    return {g["displayName"]: g["id"] for g in reply["data"]["groups"]}
+
+
+def set_membership(token: str, username: str, group: str, add: bool) -> None:
+    groups = group_ids(token)
+    gid = groups.get(group)
+    if gid is None:
+        raise RuntimeError("LLDAP group missing: " + group)
+    mutation = (
+        "mutation($u:String!,$g:Int!){ addUserToGroup(userId:$u,groupId:$g){ __typename } }"
+        if add else
+        "mutation($u:String!,$g:Int!){ removeUserFromGroup(userId:$u,groupId:$g){ __typename } }"
+    )
+    graphql(token, mutation, {"u": username, "g": gid})
+
+
+def authorize(app: str, username: str, role: str = "普通用户", *, revoke: bool = False) -> tuple[int, dict]:
+    """Grant (or revoke) the LLDAP authorization group for a P0 app."""
+    key, spec = resolve_app(app)
+    if not spec:
+        return 404, {"ok": False, "error": "app not managed by P0: %s" % app}
+    if spec["access_tier"] != "requestable":
+        return 403, {"ok": False, "error": "access tier not requestable"}
+    if not username or "@" in username or " " in username:
+        return 400, {"ok": False, "error": "username must be an LLDAP uid"}
+    target = spec["group_map"].get(str(role), spec["group_map"]["普通用户"])
+    try:
+        token = lldap_login()
+        set_membership(token, username, target, add=not revoke)
+    except Exception as exc:
+        return 502, {"ok": False, "error": "LLDAP membership update failed: %s" % str(exc)[:200]}
+    return 200, {"ok": True, "app": key, "host": spec["host"], "username": username,
+                 "group": target, "action": "revoke" if revoke else "grant",
+                 "account_created": False, "account_model": "oidc_jit"}

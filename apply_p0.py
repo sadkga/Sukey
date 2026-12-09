@@ -118,7 +118,7 @@ def http_json(path: str, method: str = "GET", body=None, token: str | None = Non
 
 
 def login(user: str, password: str) -> str:
-    status, reply = http_json("/api/auth/login", "POST", {"username": user, "password": password})
+    status, reply = http_json("/auth/simple/login", "POST", {"username": user, "password": password})
     token = (reply or {}).get("token") if isinstance(reply, dict) else None
     if status != 200 or not token:
         raise RuntimeError(f"LLDAP login failed: HTTP {status}")
@@ -133,16 +133,14 @@ def graphql(token: str, query: str, variables: dict | None = None):
 
 
 def ensure_groups(token: str, groups: list[str]) -> None:
-    query = """query { groups { group_id display_name } }"""
+    query = """query { groups { id displayName } }"""
     reply = graphql(token, query)
-    current = {g["display_name"].lower(): g["group_id"] for g in reply["data"]["groups"]}
+    current = {g["displayName"].lower(): g["id"] for g in reply["data"]["groups"]}
     for name in groups:
         if name.lower() in current:
             print(f"  group exists: {name}")
             continue
-        mutation = (
-            'mutation($name:String!){ createGroup(input:{display_name:$name}) { group_id } }'
-        )
+        mutation = """mutation($name:String!){ createGroup(name:$name){ id displayName } }"""
         graphql(token, mutation, {"name": name})
         print(f"  group created: {name}")
 
