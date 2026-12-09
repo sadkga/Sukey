@@ -246,10 +246,10 @@ python3 patch_n8n.py
 ## P1（n8n / fastnote / clound）
 
 - `apply_p1.py`：建 `app-{n8n,fastnote,clound}-{user,admin}` 组、加 Authelia 分组规则、给 n8n/fastnote 补 NPM forward-auth（clound 原已有）。
-- fastnote：按人工口径保持关闭自助注册，`user.register-is-enable` 与 `oidc.auto-register`（含 providers.default）均为 false；账号只能由权限系统或管理员后台创建。
-- clound：`native_api`，有 Cloudreve 管理员凭据时经 `/api/v4/admin/user` 建号。
-- n8n：`account_model=oidc`，角色同步走 n8n 公共 API（需 `N8N_API_KEY`）。
+- fastnote：与 P0 一致走 OIDC JIT —— `oidc.auto-register`（含 providers.default）为 true，首次 SSO 登录自动建号；`user.register-is-enable` 保持 false（禁止本地自助注册）。只有被权限系统加入 `app-fastnote-user` 组的用户才能通过 Authelia 访问并触发 JIT。
+- clound：**唯一的非 OIDC 例外**（Cloudreve 无 OIDC 客户端、无 SSO 环境变量），`native_api`，有 Cloudreve 管理员凭据时经 `/api/v4/admin/user` 建号。
+- n8n：`account_model=oidc`，与 P0 完全一致——首次 SSO 登录自动建号，授权组控访问、回收退组，无需任何应用凭据。
 
-需人工补齐的凭据：`CLOUDREVE_ADMIN_EMAIL` / `CLOUDREVE_ADMIN_PASSWORD`、`N8N_API_KEY`。缺省时对应能力返回 501 并说明缺口，不猜测密码、不直写应用库。
+需人工补齐的凭据仅 clound 一项：`CLOUDREVE_ADMIN_EMAIL` / `CLOUDREVE_ADMIN_PASSWORD`。缺省时返回 501 并说明缺口，不猜测密码、不直写应用库。OIDC 应用（plane/vault/weknora/immich/n8n/fastnote）一律零凭据。
 
 详见 `P1-VERIFICATION.md`。

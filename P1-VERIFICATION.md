@@ -4,7 +4,7 @@
 - LLDAP 新增 6 组：`app-{n8n,fastnote,clound}-{user,admin}`（现共 14 个 `app-*`）。
 - Authelia 为 n8n / fastnote / clound 加 `subject: ['group:app-<key>-user']` + two_factor。
 - NPM：n8n、fastnote 补 forward-auth（clound 原已有，未重复）。
-- fastnote：按人工口径最终保持 `user.register-is-enable` false、`oidc.auto-register` false（含 providers.default）；曾临时开启验证 OIDC 链路，已按用户要求撤回。任何应用账户只能经权限系统或管理员后台创建。
+- fastnote：与 P0 一致走 OIDC JIT —— `oidc.auto-register` true（含 providers.default），首次 SSO 登录自动建号；`user.register-is-enable` 保持 false（禁止本地自助注册）。只有被权限系统加入 `app-fastnote-user` 组的用户才能通过 Authelia 访问并触发 JIT。
 - perm-adapter：P1 三应用入声明；clound 走 native_api（有管理员凭据时建号），n8n 角色同步走公共 API（有 API key 时生效）。
 - n8n OIDC 客户端挂 groups claims 策略（fastnote 策略含 email/groups）。
 
@@ -35,8 +35,8 @@ After: n8n=53, fastnote=53, clound=61
 
 ### fastnote 注册策略
 Before: register-is-enable: false / auto-register: false
-After（最终）: register-is-enable: false / auto-register: false（含 providers.default）；OIDC start 302 跳转正常，但不会自行建号。
-说明：实施中曾按 P1 定义打开自动注册；人工明确要求所有应用禁止自助注册后已撤回，账号统一走权限系统或管理员后台。
+After（最终）: register-is-enable: false（本地自助注册保持关闭）/ auto-register: true（OIDC JIT，含 providers.default）；OIDC start 302 跳转正常。
+说明：与 P0 一致，账号在首次 SSO 登录时由应用自动创建；但只有被权限系统加入 `app-fastnote-user` 组的用户才能通过 Authelia 访问并触发 JIT，因此不构成开放自助注册。
 
 ## 验证（真跑过）
 - py_compile：adapter_p0.py / apply_p1.py 通过。
@@ -52,5 +52,5 @@ After（最终）: register-is-enable: false / auto-register: false（含 provid
 
 ## 限制（需人工提供）
 - clound 自动建号需 Cloudreve 管理员账号密码（写入 `CLOUDREVE_ADMIN_EMAIL`/`CLOUDREVE_ADMIN_PASSWORD`），当前返回 501 并说明缺口；现有管理员为用户 `sadkga@qq.com`。
-- n8n 角色同步需 n8n 公共 API key（`N8N_API_KEY`，需 user 管理权限）；当前返回 501 并说明缺口。Authelia 4.39 的 custom_claims 只能映射 LDAP 属性，无法下发固定 `n8n_instance_role`。
+- n8n 无凭据依赖：JIT 已默认开启，与 P0 一样只靠 `app-n8n-*` 授权组控制访问、回收退组；已删除早前的 `N8N_API_KEY` 角色同步代码。
 - 未做浏览器端真实 SSO 登录回归（需人工 2FA）。

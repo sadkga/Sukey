@@ -1,6 +1,7 @@
 # P1 应用自动开通：n8n / fastnote / clound
 version: 1
 apps:
+  # OIDC JIT: first SSO login creates the account; group gate controls access. No app credentials.
   - key: n8n
     host: n8n.hserver.sadkga.cn
     access_tier: requestable
@@ -21,6 +22,7 @@ apps:
     group_map:
       普通用户: app-fastnote-user
       管理员: app-fastnote-admin
+  # Only non-OIDC exception: no OIDC client on Cloudreve; needs admin credentials to create accounts.
   - key: clound
     host: clound.hserver.sadkga.cn
     access_tier: requestable
