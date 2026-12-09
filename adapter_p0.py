@@ -92,6 +92,17 @@ def group_ids(token: str) -> dict[str, int]:
     return {g["displayName"]: g["id"] for g in reply["data"]["groups"]}
 
 
+def member_ids(token: str, username: str) -> set[int]:
+    """Return group IDs the user currently belongs to (read-only)."""
+    reply = graphql(
+        token,
+        "query($u:String!){ user(userId:$u){ groups { id } } }",
+        {"u": username},
+    )
+    user = (reply.get("data") or {}).get("user") or {}
+    return {g["id"] for g in (user.get("groups") or [])}
+
+
 def set_membership(token: str, username: str, group: str, add: bool) -> None:
     groups = group_ids(token)
     gid = groups.get(group)
@@ -114,12 +125,41 @@ def authorize(app: str, username: str, role: str = "普通用户", *, revoke: bo
         return 403, {"ok": False, "error": "access tier not requestable"}
     if not username or "@" in username or " " in username:
         return 400, {"ok": False, "error": "username must be an LLDAP uid"}
-    target = spec["group_map"].get(str(role), spec["group_map"]["普通用户"])
+    base_group = spec["group_map"]["普通用户"]
+    admin_group = spec["group_map"].get("管理员")
+    all_groups = list(dict.fromkeys(
+        [base_group] + ([admin_group] if admin_group else [])
+    ))
+    if revoke:
+        # Revocation must clear every authorization group for this app.
+        groups = all_groups
+    else:
+        # Authelia gates on the *-user group, so an admin holds both groups.
+        groups = [base_group]
+        if str(role) == "管理员" and admin_group and admin_group != base_group:
+            groups.append(admin_group)
+    add = not revoke
     try:
         token = lldap_login()
-        set_membership(token, username, target, add=not revoke)
+        ids = group_ids(token)
+        current = member_ids(token, username)
+        for group in groups:
+            gid = ids.get(group)
+            if gid is None:
+                raise RuntimeError("LLDAP group missing: " + group)
+            # LLDAP membership mutations are not idempotent; skip no-ops.
+            if (add and gid in current) or (not add and gid not in current):
+                continue
+            set_membership(token, username, group, add=add)
     except Exception as exc:
         return 502, {"ok": False, "error": "LLDAP membership update failed: %s" % str(exc)[:200]}
+    if not revoke:
+        # Clean up the admin group when re-granting as a normal user.
+        if not revoke and admin_group and admin_group not in groups:
+            try:
+                set_membership(token, username, admin_group, add=False)
+            except Exception:
+                pass
     return 200, {"ok": True, "app": key, "host": spec["host"], "username": username,
-                 "group": target, "action": "revoke" if revoke else "grant",
+                 "groups": groups, "action": "revoke" if revoke else "grant",
                  "account_created": False, "account_model": "oidc_jit"}

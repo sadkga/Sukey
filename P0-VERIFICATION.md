@@ -50,5 +50,4 @@ After: 4 个域名 advanced_config 均含 `auth_request /internal/authelia/authr
 
 ## 限制
 - 未做真实用户浏览器 SSO 登录回归（需要人工账号与 2FA）；配置与 API 层已验证。
-- lldap 容器显示 unhealthy（">
--1<" 探测，非本次引入），Authelia 启动检查确认 LDAP 连通并 Startup complete。
+- lldap 容器此前即显示 unhealthy（健康检查误报，非本次引入）；Authelia 启动检查确认 LDAP 连通并 Startup complete。

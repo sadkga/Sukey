@@ -207,3 +207,38 @@ Sukey 通过 uTools MCP 服务向 AI Agent 暴露以下工具（在 `plugin.json
 - 项目初始化
 - 基础 UI 实现
 - VSCode/Chrome 快捷键数据
+
+---
+
+# P0 应用自动开通：OIDC JIT + 分组授权
+
+范围：Plane issue 8be78d49 的 P0 四应用 `plane` / `vault` / `weknora` / `immich`。
+身份约定：登录名 = 申请人 LLDAP uid；账号由 OIDC JIT 首次登录自动创建，本实现只做审批后的分组授权与回收。
+
+## 文件
+
+- `p0-authorization.yaml`：声明源（access_tier / account_model / group_map / Authelia policy）。
+- `apply_p0.py`：从声明创建 LLDAP 8 个应用组（`app-<key>-{user,admin}`），并输出 Authelia/NPM 补丁。
+- `enable_p0_forward_auth.py`：向 Authelia 加 group-gated ACL、向 NPM 4 个 proxy host 加 auth_request；改前备份、Authelia 配置先 `validate-config`。
+- `adapter_p0.py`：perm-adapter 的声明式 P0 分派模块，`/provision` 授权进组、`/revoke` 退组，幂等。
+- `integrate_adapter.py`：把模块接入已部署的 perm-adapter 并重启。
+- `patch_n8n.py`：把 n8n 审批工作流的身份从 email 改为 LLDAP uid，adapter 改 `auto`。
+- `P0-VERIFICATION.md`：实施与验证记录。
+
+## 部署顺序（新环境）
+
+```bash
+python3 apply_p0.py --apply
+python3 enable_p0_forward_auth.py
+python3 integrate_adapter.py && bash /data/apps/perm-adapter/run.sh
+python3 patch_n8n.py
+```
+
+## 行为
+
+- 审批 Done：`/provision` → 普通用户进 `app-<key>-user`；管理员进 `app-<key>-user` + `app-<key>-admin`。
+- 拒绝/到期：`/revoke` → 清除该应用全部 `app-<key>-*` 组成员。
+- 非 requestable 应用由 `access_tier` 闸门直接拒绝，不建号。
+- 凭据只从 bitwarden 注入的环境变量读取（`BW_SECRET_LLDAP_ADMIN`），不写入代码或日志。
+
+详见 `P0-VERIFICATION.md`。
